@@ -5,6 +5,9 @@
 
 import json
 import sys
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from fleet_report import car_wear, fleet_summary
 from fleet_utils import km_to_miles
@@ -46,8 +49,66 @@ def print_table(result: dict) -> None:
         print(f"{c['id']:<10}{c['odometer_km']:>12}{wear:>10}  {c['status']}")
 
 
+HERE = Path(__file__).parent
+PORT = 8765
+
+
+class Handler(BaseHTTPRequestHandler):
+    """Serves the one-page dashboard and a tiny JSON API."""
+
+    def _send(self, code: int, body: bytes, content_type: str) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_json(self, code: int, payload: dict) -> None:
+        self._send(code, json.dumps(payload).encode("utf-8"), "application/json")
+
+    def do_GET(self) -> None:
+        if self.path == "/":
+            self._send(200, (HERE / "pit_wall.html").read_bytes(), "text/html; charset=utf-8")
+        elif self.path == "/api/sample":
+            fleet = json.loads((HERE / "fleet_sample.json").read_text(encoding="utf-8"))
+            self._send_json(200, rate_fleet(fleet))
+        else:
+            self._send_json(404, {"error": "not found"})
+
+    def do_POST(self) -> None:
+        if self.path != "/api/rate":
+            self._send_json(404, {"error": "not found"})
+            return
+        try:
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            fleet = json.loads(body)
+            if not isinstance(fleet, list) or not fleet:
+                raise ValueError("expected a non-empty JSON list of cars")
+            self._send_json(200, rate_fleet(fleet))
+        except (ValueError, TypeError) as e:
+            self._send_json(400, {"error": str(e)})
+
+    def log_message(self, format: str, *args) -> None:
+        """Keep the console quiet."""
+
+
+def serve() -> None:
+    """Run the dashboard on localhost and open it in the browser."""
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    url = f"http://127.0.0.1:{PORT}/"
+    print(f"Pit Wall is running at {url}  (Ctrl+C to stop)")
+    webbrowser.open(url)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("Stopped.")
+
+
 def main(argv: list[str]) -> None:
     """Command line entry point."""
+    if "--serve" in argv:
+        serve()
+        return
     path = argv[1] if len(argv) > 1 else "fleet_sample.json"
     with open(path, encoding="utf-8") as f:
         print_table(rate_fleet(json.load(f)))
