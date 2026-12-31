@@ -36,7 +36,9 @@ def rate_fleet(fleet: list[dict]) -> dict:
     """Rate a whole fleet: summary numbers plus the cars, most worn first, unknown readings last."""
     cars = [rate_car(car) for car in fleet]
     cars.sort(key=lambda c: (c["wear"] is None, -(c["wear"] or 0)))
-    return {"summary": fleet_summary(fleet), "cars": cars}
+    total_km = sum(c["odometer_km"] for c in cars)
+    distance = {"km": total_km, "miles": round(km_to_miles(total_km), 1)}
+    return {"summary": fleet_summary(fleet), "distance": distance, "cars": cars}
 
 
 def print_table(result: dict) -> None:

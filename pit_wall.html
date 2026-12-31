@@ -17,11 +17,12 @@
   .drop.over { border-color:var(--due); color:var(--text); }
   button { background:#238636; color:#fff; border:0; border-radius:8px; padding:8px 14px; font-size:14px; cursor:pointer; margin:0 4px; }
   button.alt { background:#30363d; }
-  .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin:20px 0; }
+  .tiles { display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin:20px 0; }
   .tile { background:var(--panel); border-radius:12px; padding:14px 18px; }
   .tile b { display:block; font-size:30px; }
   .tile small { color:var(--muted); }
-  .car { display:grid; grid-template-columns:110px 1fr 90px 110px; gap:12px; align-items:center; background:var(--panel); border-radius:10px; padding:10px 14px; margin-bottom:8px; }
+  .car { display:grid; grid-template-columns:100px 1fr 90px 110px 110px; gap:12px; align-items:center; background:var(--panel); border-radius:10px; padding:10px 14px; margin-bottom:8px; }
+  .unit { text-align:right; margin-top:8px; color:var(--muted); }
   .bar { height:14px; background:#30363d; border-radius:7px; overflow:hidden; }
   .fill { height:100%; border-radius:7px; }
   .due .fill { background:var(--due); } .ok .fill { background:var(--ok); }
@@ -45,6 +46,9 @@
     <input type="file" id="file" accept=".json,application/json" hidden>
   </div>
   <div class="err" id="err"></div>
+  <div class="unit">Distance unit:
+    <button class="alt" id="km">km</button><button class="alt" id="mi">miles</button>
+  </div>
   <div class="tiles" id="tiles"></div>
   <div id="cars"></div>
 </main>
@@ -60,12 +64,21 @@ function tile(label, value) {
   return d;
 }
 
+let last = null;
+let unit = "km";
+
+function dist(km, miles) {
+  return (unit === "km" ? km : miles).toLocaleString("en", {maximumFractionDigits: 0}) + (unit === "km" ? " km" : " mi");
+}
+
 function render(data) {
+  last = data;
   const s = data.summary;
   $("tiles").replaceChildren(
     tile("cars in fleet", s.count),
     tile("due for service", s.due),
-    tile("average wear (cars with a reading)", s.average_wear.toFixed(1) + "%"));
+    tile("average wear (cars with a reading)", s.average_wear.toFixed(1) + "%"),
+    tile("total fleet distance", dist(data.distance.km, data.distance.miles)));
   const rows = data.cars.map((c) => {
     const row = document.createElement("div");
     row.className = "car " + c.status;
@@ -76,9 +89,11 @@ function render(data) {
     bar.append(fill);
     const wear = document.createElement("span");
     wear.textContent = c.wear === null ? "no reading" : c.wear.toFixed(1) + "%";
+    const odo = document.createElement("span"); odo.style.color = "var(--muted)";
+    odo.textContent = dist(c.odometer_km, c.odometer_miles);
     const tag = document.createElement("span"); tag.className = "tag";
     tag.textContent = {due: "SERVICE DUE", ok: "OK", no_reading: "NO READING"}[c.status];
-    row.append(id, bar, wear, tag);
+    row.append(id, bar, wear, odo, tag);
     return row;
   });
   $("cars").replaceChildren(...rows);
@@ -98,6 +113,8 @@ function rateText(text) {
   show(fetch("/api/rate", {method: "POST", headers: {"Content-Type": "application/json"}, body: text}));
 }
 
+$("km").onclick = () => { unit = "km"; if (last) render(last); };
+$("mi").onclick = () => { unit = "miles"; if (last) render(last); };
 $("sample").onclick = () => show(fetch("/api/sample"));
 $("pick").onclick = () => $("file").click();
 $("file").onchange = (e) => e.target.files[0].text().then(rateText);
